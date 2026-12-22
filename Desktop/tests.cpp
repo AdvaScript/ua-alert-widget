@@ -6,6 +6,8 @@
     return 1;                                                                  \
   }
 int main() {
+  CHECK(communityKey("м. Харків та Харківська територіальна громада") ==
+        communityKey("Харківська міська громада"))
   CHECK(!parseAlerts("invalid"))
   CHECK(!parseAlerts("{}"))
   CHECK(!parseAlerts(R"({"alerts":[{}]})"))

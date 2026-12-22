@@ -11,6 +11,8 @@ qt_add_resources(ua-alert data PREFIX "/" BASE ".." FILES
   ../Shared/Resources/geo.json ../Shared/Resources/hromady.json ../docs/icon.png)
 if(UNIX)
   find_package(X11 REQUIRED)
+  find_package(Qt6 REQUIRED COMPONENTS DBus)
+  target_link_libraries(ua-alert PRIVATE Qt6::DBus)
   target_link_libraries(ua-alert PRIVATE X11::X11)
   find_package(LayerShellQt QUIET)
   if(TARGET LayerShellQt::Interface)

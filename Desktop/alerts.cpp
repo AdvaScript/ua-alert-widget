@@ -17,6 +17,8 @@ std::optional<Levels> parseAlerts(const QByteArray &data) {
   for (auto row : rows.toArray()) {
     const auto region = row.toObject();
     QString name = key(region.value("regionName").toString());
+    if (name.endsWith(" громада"))
+      name = communityKey(name);
     const auto active = region.value("activeAlerts");
     if (name.isEmpty() || !active.isArray())
       return {};
@@ -38,4 +40,14 @@ std::optional<Levels> parseAlerts(const QByteArray &data) {
     }
   }
   return levels;
+}
+
+// Feed names can include the city and omit the administrative category.
+QString communityKey(QString name) {
+  name = key(name);
+  if (name.startsWith("м. ") && name.contains(" та "))
+    name = name.section(" та ", 1);
+  for (auto word : {" територіальна ", " міська ", " сільська ", " селищна "})
+    name.replace(word, " ");
+  return name;
 }

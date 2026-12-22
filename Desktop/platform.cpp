@@ -1,4 +1,8 @@
 #include "platform.h"
+#include <QDir>
+#include <QSettings>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QApplication>
 #include <QScreen>
 #include <QWidget>
@@ -81,8 +85,9 @@ void pinWidget(QWidget &widget, int corner) {
   if (layered()) {
     using Layer = LayerShellQt::Window;
     Layer::get(widget.windowHandle())
-        ->setAnchors(Layer::Anchors(right ? Layer::AnchorRight : Layer::AnchorLeft) |
-                     (bottom ? Layer::AnchorBottom : Layer::AnchorTop));
+        ->setAnchors(
+            Layer::Anchors(right ? Layer::AnchorRight : Layer::AnchorLeft) |
+            (bottom ? Layer::AnchorBottom : Layer::AnchorTop));
     return;
   }
 #endif
@@ -116,9 +121,65 @@ void pinWidget(QWidget &widget, int corner) {
                       XInternAtom(display, "_NET_WM_DESKTOP", False),
                       XA_CARDINAL, 32, PropModeReplace,
                       reinterpret_cast<unsigned char *>(&all), 1);
+      if (widget.isVisible()) {
+        XEvent event{};
+        event.xclient.type = ClientMessage;
+        event.xclient.window = widget.winId();
+        event.xclient.message_type =
+            XInternAtom(display, "_NET_WM_DESKTOP", False);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = all;
+        event.xclient.data.l[1] = 1;
+        XSendEvent(display, DefaultRootWindow(display), False,
+                   SubstructureRedirectMask | SubstructureNotifyMask, &event);
+      }
       XCloseDisplay(display);
     }
   }
 #endif
   widget.move(pos);
 }
+
+#ifdef Q_OS_WIN
+static const QString runKey =
+    "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+bool autoStartEnabled() {
+  return QSettings(runKey, QSettings::NativeFormat).contains("UAAlert");
+}
+bool setAutoStart(bool enabled) {
+  QSettings startup(runKey, QSettings::NativeFormat);
+  if (enabled)
+    startup.setValue("UAAlert", QString("\"%1\"").arg(QDir::toNativeSeparators(
+                                    QApplication::applicationFilePath())));
+  else
+    startup.remove("UAAlert");
+  startup.sync();
+  return startup.status() == QSettings::NoError;
+}
+#else
+static QString startupFile() {
+  return QStandardPaths::writableLocation(
+             QStandardPaths::GenericConfigLocation) +
+         "/autostart/ua-alert.desktop";
+}
+bool autoStartEnabled() { return QFile::exists(startupFile()); }
+bool setAutoStart(bool enabled) {
+  if (!enabled)
+    return QFile::remove(startupFile());
+  if (!QDir().mkpath(QFileInfo(startupFile()).absolutePath()))
+    return false;
+  QString path = QApplication::applicationFilePath();
+  path.replace("%", "%%");
+  for (auto ch : QString("\\\"$`"))
+    path.replace(ch, QString("\\") + ch);
+  path.replace("\\", "\\\\");
+  QSaveFile file(startupFile());
+  if (!file.open(QIODevice::WriteOnly))
+    return false;
+  auto data =
+      QString("[Desktop Entry]\nType=Application\nName=UA Alert\nExec=\"%1\"\n")
+          .arg(path)
+          .toUtf8();
+  return file.write(data) == data.size() && file.commit();
+}
+#endif

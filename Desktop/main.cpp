@@ -1,6 +1,9 @@
 #include "alerts.h"
 #include "platform.h"
 #include <QApplication>
+#ifdef Q_OS_LINUX
+#include <QDBusInterface>
+#endif
 #include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
@@ -13,6 +16,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QToolTip>
@@ -117,8 +121,20 @@ class Widget : public QWidget {
         apply(*result);
         auto current = local();
         if (current != previous && (current > Quiet || previous > Quiet)) {
-          if (notify)
-            tray.showMessage("Тривога UA", selected + " · " + status());
+          if (notify) {
+            const QString message = selected + " · " + status();
+#ifdef Q_OS_LINUX
+            QDBusInterface service("org.freedesktop.Notifications",
+                                   "/org/freedesktop/Notifications",
+                                   "org.freedesktop.Notifications");
+            if (service.isValid())
+              service.asyncCall("Notify", QString("UA Alert"), uint(0),
+                                QString("ua-alert"), QString("Тривога UA"),
+                                message, QStringList{}, QVariantMap{}, -1);
+            else
+#endif
+              tray.showMessage("Тривога UA", message);
+          }
           if (sound && current > Quiet)
             QApplication::beep();
         }
@@ -178,6 +194,16 @@ class Widget : public QWidget {
     };
     toggle("Сповіщення", "notify", notify);
     toggle("Звуковий сигнал", "sound", sound);
+    auto startup = menu.addAction("Запускати після входу");
+    startup->setCheckable(true);
+    startup->setChecked(autoStartEnabled());
+    connect(startup, &QAction::toggled, this, [startup](bool enabled) {
+      if (!setAutoStart(enabled)) {
+        QSignalBlocker blocker(startup);
+        startup->setChecked(autoStartEnabled());
+        startup->setText("Не вдалося змінити автозапуск");
+      }
+    });
     auto missing = menu.addMenu("Поза картою");
     connect(&menu, &QMenu::aboutToShow, this, [this, missing] {
       missing->clear();
@@ -206,11 +232,16 @@ public:
     states = shapes(map["oblasts"].toArray());
     if (regions.isEmpty() || states.isEmpty())
       qFatal("Invalid map");
+    QHash<QString, QStringList> districts;
     for (auto item : QJsonDocument::fromJson(places.readAll()).array()) {
       auto place = item.toObject();
-      communities[key(place["raion"].toString())]
-          << key(place["name"].toString());
+      districts[communityKey(place["name"].toString())]
+          << key(place["raion"].toString());
     }
+    // Never guess between identically named communities.
+    for (auto it = districts.cbegin(); it != districts.cend(); ++it)
+      if (it.value().size() == 1)
+        communities[it.value().first()] << it.key();
     transform.translate(20, 60);
     double scale = 368 / map["width"].toDouble();
     transform.scale(scale, scale);
@@ -225,6 +256,7 @@ public:
     prepareWidget(*this);
     pinWidget(*this, corner);
     show();
+    QTimer::singleShot(0, this, [this] { pinWidget(*this, corner); });
     tray.show();
     auto timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this] {
