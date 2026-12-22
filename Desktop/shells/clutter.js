@@ -1,5 +1,5 @@
 // Clutter drawing and event adapter shared by GNOME Shell and Cinnamon.
-function makeWidget() {
+function makeWidget(prefs) {
     const actor = new St.DrawingArea({width:408,height:362,reactive:true,
         style:'background-color:#111926; border-radius:18px;'})
     const session = new Soup.Session({timeout:5})
@@ -22,7 +22,22 @@ function makeWidget() {
             session.queue_message(msg,(s,m) => parse(m.status_code,m.response_body.data))
         }
     }
-    const m = create(geoData,'м. Київ',request,() => actor.queue_repaint())
+    function report() {
+        actor.queue_repaint()
+        const change = m.transition()
+        if (!change) return
+        if (prefs.get('notifications')) prefs.notify(change.message)
+        if (change.alarm && prefs.get('sound'))
+            global.display.get_sound_player().play_from_theme('bell','UA Alert',null)
+    }
+    const m = create(geoData,prefs.get('region'),request,report)
+    m.visible = prefs.get('targets')
+    function reload() {
+        m.selected = prefs.get('region')
+        m.visible = prefs.get('targets')
+        m.transition()
+        actor.queue_repaint()
+    }
     const scale = 368/geoData.width
     actor.connect('repaint', () => {
         const c=actor.get_context()
@@ -68,8 +83,9 @@ function makeWidget() {
         label(20,26,16,m.selected)
         label(20,48,13,m.status(),m.status()==='Тривога'?'#fc5864':'#ffc260')
         const count = m.points ? m.points.reduce((n,t)=>n+t.count,0) : 'н/д'
-        label(270,26,13,m.visible?'Цілі · '+count:'Цілі вимк.')
-        label(366,26,13,'1×')
+        label(245,26,13,m.visible?'Цілі · '+count:'Цілі вимк.')
+        label(336,26,13,'1×')
+        label(373,27,20,'⚙')
         label(20,324,13,m.source ? (m.source==='UkraineAlarm'?'':'Резерв · ')+m.source+'  '+new Date(m.updated).toTimeString().slice(0,8) : 'Немає даних')
         label(20,345,12,'Не замінює офіційні сповіщення та сирени','#abbcd2')
         c.$dispose()
@@ -94,11 +110,15 @@ function makeWidget() {
         const p=point(event)
         if (event.get_button()===2 && inside(p)) last=p
         else if (event.get_button()===1) {
-            if (inside(p)) m.selected=m.hit(p.x,p.y)||m.selected
-            else if (p.y<0 && p.x>620) m.reset()
-            else if (p.y<0 && p.x>450) m.visible=!m.visible
+            if (inside(p)) {
+                const name=m.hit(p.x,p.y)
+                if (name) prefs.set('region',name)
+            }
+            else if (p.y<0 && p.x>635) prefs.configure()
+            else if (p.y<0 && p.x>565) m.reset()
+            else if (p.y<0 && p.x>395) prefs.set('targets',!m.visible)
             else return Clutter.EVENT_PROPAGATE
-            actor.queue_repaint()
+            reload()
         } else return Clutter.EVENT_PROPAGATE
         return Clutter.EVENT_STOP
     })
@@ -126,7 +146,7 @@ function makeWidget() {
         if (++tick%6===0) m.slow()
         return GLib.SOURCE_CONTINUE
     })
-    return {actor,stop() {
+    return {actor,reload,stop() {
         if (!m.active) return
         m.active=false
         GLib.Source.remove(timer)

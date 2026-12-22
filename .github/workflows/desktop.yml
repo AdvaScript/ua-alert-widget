@@ -24,7 +24,7 @@ jobs:
           version: '6.8.3'
           arch: win64_msvc2022_64
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libx11-dev libxfce4panel-2.0-dev
+        run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libx11-dev libxfce4panel-2.0-dev libglib2.0-bin
       - run: cmake -S Desktop -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure

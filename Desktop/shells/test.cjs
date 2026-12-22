@@ -35,3 +35,19 @@ let count=0
 map.draw({path(){count++},marker(){}})
 assert.ok(count>130)
 new vm.Script(fs.readFileSync(folder+"/cinnamon/ua-alert@advascript/desklet.js","utf8"))
+
+// Only changes to a known area's alert state generate a notification.
+assert.equal(map.transition(),null)
+map.levels = {}
+assert.equal(map.transition(),null)
+map.source = "UkraineAlarm"
+assert.equal(map.transition().alarm,false)
+map.levels = {"м. Київ":2}
+assert.equal(map.transition().alarm,true)
+assert.equal(map.transition(),null)
+map.selected = "Полтавський район"
+assert.equal(map.transition(),null)
+const schema = JSON.parse(fs.readFileSync(folder+"/cinnamon/ua-alert@advascript/settings-schema.json"))
+assert.equal(Object.values(schema.region.options).length,model.data.cities.length+model.data.raions.length)
+assert.ok(Object.values(schema.region.options).includes(schema.region.default))
+for (const name of ["notifications","sound","targets"]) assert.equal(schema[name].type,"checkbox")

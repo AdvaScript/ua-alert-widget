@@ -3,6 +3,10 @@ from pathlib import Path
 import json
 import re
 import shutil
+import subprocess
+import wave
+import math
+import struct
 import sys
 from collections import defaultdict
 
@@ -35,6 +39,13 @@ folder = output / 'org.advascript.uaalert'
 shutil.copytree(here / 'plasma', folder, dirs_exist_ok=True)
 ui = folder / 'contents' / 'ui'
 shutil.copy(here / 'model.js', ui)
+# A short, self-contained chime for the optional alert sound.
+with wave.open(str(ui / 'bell.wav'), 'wb') as bell:
+    bell.setparams((1, 2, 22050, 0, 'NONE', ''))
+    for hz in (659, 880):
+        frames = [int(16500 * math.sin(math.pi*i/4410) * math.sin(2*math.pi*hz*i/22050))
+                  for i in range(4410)]
+        bell.writeframes(struct.pack('<4410h', *frames))
 (ui / 'geo.js').write_text('.pragma library\nvar data = JSON.parse(\'' + data.replace("'", "\\'") + '\')\n')
 shutil.make_archive(str(folder), 'zip', folder)
 folder.with_suffix('.uaalert.zip').replace(output / 'UA-Alert.plasmoid')
@@ -46,7 +57,21 @@ for shell, entry in [('cinnamon','desklet.js'), ('gnome','extension.js')]:
         script.write('\nconst geoData = ' + data + '\n')
         for part in ['model.js', 'clutter.js']:
             script.write((here / part).read_text() + '\n')
+    regions = sorted(({'label': (s.get('oblast') or 'Міста') + ' · ' + s['name'],
+                       'name': s['name']} for s in geo['cities'] + geo['raions']),
+                     key=lambda area: area['label'])
     if shell == 'cinnamon':
         shutil.copy(shared.parents[1] / 'docs/icon.png', package)
+        schema = {
+            'region': {'type': 'combobox', 'description': 'Район або місто', 'default': 'м. Київ',
+                       'options': {s['label']: s['name'] for s in regions}},
+            'targets': {'type': 'checkbox', 'description': 'Показувати повітряні цілі', 'default': True},
+            'notifications': {'type': 'checkbox', 'description': 'Сповіщати про зміну тривоги', 'default': False},
+            'sound': {'type': 'checkbox', 'description': 'Звуковий сигнал при загрозі або тривозі', 'default': False}
+        }
+        (package / 'settings-schema.json').write_text(json.dumps(schema, ensure_ascii=False))
+    else:
+        (package / 'regions.js').write_text('export const regions = ' + json.dumps(regions, ensure_ascii=False))
+        subprocess.run(['glib-compile-schemas', '--strict', str(package / 'schemas')], check=True)
     shutil.make_archive(str(output / ('UA-Alert-' + shell)), 'zip',
                         package.parent if shell == 'cinnamon' else package)

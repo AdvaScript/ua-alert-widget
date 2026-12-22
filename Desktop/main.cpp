@@ -1,8 +1,11 @@
 #include "feeds.h"
 #include "platform.h"
+#include "preferences.h"
 #include "viewport.h"
 #include <QApplication>
+#include <QMessageBox>
 #include <QRegularExpression>
+#include <QToolButton>
 #include <QWheelEvent>
 #include <functional>
 #ifdef Q_OS_LINUX
@@ -247,7 +250,66 @@ class Widget : public QWidget {
     tray.setToolTip(name + " · " + status());
     update();
   }
+  QStringList corners = {"Вгорі ліворуч", "Вгорі праворуч", "Внизу ліворуч",
+                         "Внизу праворуч"};
+
+  QAction *targetAction = nullptr, *notifyAction = nullptr,
+          *soundAction = nullptr, *startupAction = nullptr;
+  void openPreferences() {
+    QMap<QString, QStringList> areas;
+    for (const auto &s : regions)
+      areas[s.state.isEmpty() ? QString("Міста") : s.state] << s.name;
+    Preferences dialog(areas, selected, corners);
+    dialog.corner.setCurrentIndex(corner);
+    dialog.targets.setChecked(showTargets);
+    dialog.notify.setChecked(notify);
+    dialog.sound.setChecked(sound);
+    const bool initialStartup = autoStartEnabled();
+    dialog.startup.setChecked(initialStartup);
+    connect(&dialog.buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+      if (dialog.startup.isChecked() != initialStartup &&
+          !setAutoStart(dialog.startup.isChecked())) {
+        QMessageBox::warning(&dialog, "UA Alert",
+                             "Не вдалося змінити автозапуск.");
+        return;
+      }
+      dialog.accept();
+    });
+    if (dialog.exec() != QDialog::Accepted)
+      return;
+    selectRegion(dialog.region.currentText());
+    notifyAction->setChecked(dialog.notify.isChecked());
+    soundAction->setChecked(dialog.sound.isChecked());
+    targetAction->setChecked(dialog.targets.isChecked());
+    const QSignalBlocker blocker(startupAction);
+    startupAction->setChecked(dialog.startup.isChecked());
+    if (corner != dialog.corner.currentIndex()) {
+      corner = dialog.corner.currentIndex();
+      settings.setValue("corner", corner);
+      pinWidget(*this, corner);
+    }
+    settings.sync();
+    if (settings.status() != QSettings::NoError)
+      QMessageBox::warning(nullptr, "UA Alert",
+                           "Не вдалося зберегти налаштування.");
+  }
   void buildMenu() {
+    auto button = new QToolButton(this);
+    button->setObjectName("preferences");
+    button->setGeometry(318, 7, 36, 32);
+    button->setText("⚙");
+    button->setToolTip("Налаштування");
+    button->setAccessibleName("Налаштування");
+    button->setStyleSheet(
+        "QToolButton { background:transparent; color:#edf4ff; border:none; "
+        "border-radius:6px; font-size:21px; } QToolButton:hover, "
+        "QToolButton:focus {background:#37485e;}");
+    connect(button, &QToolButton::clicked, this, &Widget::openPreferences);
+    auto configure =
+        menu.addAction("Налаштування…", this, &Widget::openPreferences);
+    configure->setShortcut(QKeySequence("Ctrl+,"));
+    addAction(configure);
+    menu.addSeparator();
     menu.addAction("Оновити", this, [this] { refresh(); });
     menu.addAction("Показати всю карту", this, [this] {
       view.reset();
@@ -266,8 +328,6 @@ class Widget : public QWidget {
       groups[s.state]->addAction(s.name, this,
                                  [this, name = s.name] { selectRegion(name); });
     auto position = menu.addMenu("Розташування");
-    QStringList corners = {"Вгорі ліворуч", "Вгорі праворуч", "Внизу ліворуч",
-                           "Внизу праворуч"};
     for (int i = 0; i < 4; i++)
       position->addAction(corners[i], this, [this, i] {
         settings.setValue("corner", corner = i);
@@ -279,9 +339,10 @@ class Widget : public QWidget {
       action->setChecked(flag);
       connect(action, &QAction::toggled, this,
               [this, id, &flag](bool on) { settings.setValue(id, flag = on); });
+      return action;
     };
-    toggle("Повітряні цілі", "targets", showTargets);
-    connect(menu.actions().last(), &QAction::toggled, this, [this] {
+    targetAction = toggle("Повітряні цілі", "targets", showTargets);
+    connect(targetAction, &QAction::toggled, this, [this] {
       fast();
       refresh();
       update();
@@ -307,9 +368,10 @@ class Widget : public QWidget {
         show("Цілі Neptun", np);
       }
     });
-    toggle("Сповіщення", "notify", notify);
-    toggle("Звуковий сигнал", "sound", sound);
+    notifyAction = toggle("Сповіщення", "notify", notify);
+    soundAction = toggle("Звуковий сигнал", "sound", sound);
     auto startup = menu.addAction("Запускати після входу");
+    startupAction = startup;
     startup->setCheckable(true);
     startup->setChecked(autoStartEnabled());
     connect(startup, &QAction::toggled, this, [startup](bool enabled) {
@@ -376,6 +438,10 @@ public:
       return;
     }
     buildMenu();
+#ifdef UA_SETTINGS_TEST
+    show();
+    return;
+#endif
     prepareWidget(*this);
     pinWidget(*this, corner);
     show();
@@ -498,7 +564,7 @@ public:
                  p.fontMetrics().elidedText(text, Qt::ElideRight, box.width()));
     };
     QColor light("#edf4ff"), muted("#abbcd2");
-    label({20, 10, 322, 24}, selected, 17, light, true);
+    label({20, 10, 293, 24}, selected, 17, light, true);
     label({20, 34, 174, 20}, status(), 13,
           local() > Quiet ? colors[local()] : muted, true);
     label({202, 34, 158, 20}, preview ? "ДЕМО" : updated.toString("HH:mm:ss"),
@@ -622,6 +688,9 @@ public:
   }
 };
 
+#ifdef UA_SETTINGS_TEST
+#include "settings_test.h"
+#else
 int main(int argc, char **argv) {
   chooseBackend();
   QApplication app(argc, argv);
@@ -633,5 +702,10 @@ int main(int argc, char **argv) {
   Widget widget(preview);
   if (preview)
     return widget.grab().save(app.arguments().at(2)) ? 0 : 1;
+  if (app.arguments().contains("--settings"))
+    QTimer::singleShot(0, &widget, [&widget] {
+      widget.findChild<QToolButton *>("preferences")->click();
+    });
   return app.exec();
 }
+#endif

@@ -110,6 +110,21 @@ function create(geo, selected, request, changed) {
         for (const name of shape.places || []) n = Math.max(n, state.levels[name] || 0)
         return n
     }
+    // Only compare valid readings for the same selection. Do not announce a
+    // fallback feed's missing region as an all-clear.
+    let lastArea, lastLevel
+    state.transition = function() {
+        if (!state.levels) return null
+        const shape = shapes.find(s => s.name === state.selected)
+        if (!shape) return null
+        const level = state.level(shape)
+        if (level === 0 && state.source !== "UkraineAlarm") return null
+        const changed = lastArea === state.selected && lastLevel !== level
+        lastArea = state.selected
+        lastLevel = level
+        return changed ? {message: state.selected+" · "+state.status()+" · "+state.source,
+                          alarm: level > 0} : null
+    }
     state.status = function() {
         const shape = shapes.find(s => s.name === state.selected)
         return ["Немає даних", "Немає позначки", "Загроза", "Тривога"][shape ? state.level(shape)+1 : 0]

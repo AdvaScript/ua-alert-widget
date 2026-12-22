@@ -1,3 +1,5 @@
+import org.kde.kirigami as Kirigami
+import QtQuick.Controls as QQC
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -12,6 +14,9 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
     fullRepresentation: Rectangle {
         id: box
+        Kirigami.Theme.inherit: false
+        Kirigami.Theme.textColor: "#edf4ff"
+        Kirigami.Theme.backgroundColor: "#111926"
         Layout.minimumWidth: 280
         Layout.minimumHeight: 260
         Layout.preferredWidth: 408
@@ -21,14 +26,43 @@ PlasmoidItem {
         radius: 18
         property var modelState
         property var requests: []
-        property string region: Plasmoid.configuration.region
+        readonly property string region: Plasmoid.configuration.region
+        readonly property bool showTargets: Plasmoid.configuration.targets
+        onRegionChanged: {
+            if (modelState) {
+                modelState.selected = region
+                repaint()
+            }
+        }
+        onShowTargetsChanged: {
+            if (modelState) {
+                modelState.visible = showTargets
+                modelState.fast()
+                if (showTargets) modelState.slow()
+            }
+        }
+        Loader {
+            id: banner
+            active: Plasmoid.configuration.notifications
+            source: "Banner.qml"
+        }
+        Loader {
+            id: bell
+            active: Plasmoid.configuration.sound
+            source: "Bell.qml"
+        }
         property string statusText: "Оновлення…"
         property string feed: ""
         property string counter: ""
         function repaint() {
             const m = modelState
             if (!m) return
-            region = m.selected
+            const change = m.transition()
+            if (change && banner.item) {
+                banner.item.text = change.message
+                banner.item.sendEvent()
+            }
+            if (change && change.alarm && bell.item) bell.item.play()
             statusText = m.status()
             feed = m.source ? (m.source === "UkraineAlarm" ? "" : "Резерв · ") + m.source
                    + "  " + Qt.formatTime(new Date(m.updated), "HH:mm:ss") : "Немає даних"
@@ -93,7 +127,7 @@ PlasmoidItem {
         }
         Text {
             x: 16; y: 11
-            width: box.width-115
+            width: box.width-148
             text: box.region
             color: "#edf4ff"
             font.pixelSize: 16
@@ -108,17 +142,21 @@ PlasmoidItem {
             font.bold: true
         }
         PC.ToolButton {
+            id: configureButton
             anchors.right: parent.right
-            anchors.rightMargin: 12
+            anchors.rightMargin: 7
+            y: 8
+            icon.name: "configure"
+            icon.color: "#edf4ff"
+            text: "Налаштування"
+            display: QQC.AbstractButton.IconOnly
+            onClicked: Plasmoid.internalAction("configure").trigger()
+        }
+        PC.ToolButton {
+            anchors.right: configureButton.left
             y: 8
             text: box.counter
-            onClicked: {
-                const m = box.modelState
-                m.visible = !m.visible
-                Plasmoid.configuration.targets = m.visible
-                m.fast()
-                m.slow()
-            }
+            onClicked: Plasmoid.configuration.targets = !box.showTargets
         }
         Canvas {
             id: map
@@ -204,8 +242,6 @@ PlasmoidItem {
                     const name = box.modelState.hit(event.x*units,event.y*units)
                     if (name) {
                         Plasmoid.configuration.region = name
-                        box.modelState.selected = name
-                        box.repaint()
                     }
                 }
             }
