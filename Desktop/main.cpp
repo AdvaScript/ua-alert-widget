@@ -1,6 +1,8 @@
-#include "alerts.h"
+#include "feeds.h"
 #include "platform.h"
 #include <QApplication>
+#include <QRegularExpression>
+#include <functional>
 #ifdef Q_OS_LINUX
 #include <QDBusInterface>
 #endif
@@ -93,56 +95,135 @@ class Widget : public QWidget {
       return pending ? "Оновлення…" : "Немає даних";
     }
   }
-  void refresh() {
-    if (pending || preview)
-      return;
-    pending = true;
-    QNetworkRequest request(
-        QUrl("https://map.ukrainealarm.com/api/v2/data/mapUpdate"));
-    request.setRawHeader("Referer", "https://map.ukrainealarm.com/");
+  double g = 0, ox = 0, oy = 0;
+  QString provider;
+  bool showTargets = settings.value("targets", true).toBool(),
+       fastPending = false, slowPending = false;
+  struct Sample {
+    std::optional<Targets> rows;
+    qint64 received = 0;
+    void set(Feed feed, const QByteArray &data) {
+      received = QDateTime::currentSecsSinceEpoch();
+      rows = parseTargets(feed, data, received);
+    }
+    std::optional<Targets> valid(qint64 now) const {
+      return now >= received && now - received < 20 ? rows : std::nullopt;
+    }
+  } dm, ua, np;
+  std::optional<Targets> targets;
+  void merge() {
+    auto now = QDateTime::currentSecsSinceEpoch();
+    targets = combine(dm.valid(now), ua.valid(now), np.valid(now), now);
+    update();
+  }
+  void get(QString url, QByteArray site, std::function<void(QByteArray)> done) {
+    QNetworkRequest request{QUrl(url)};
+    request.setRawHeader("Origin", site);
+    request.setRawHeader("Referer", site + "/");
     request.setRawHeader("Cache-Control", "no-cache");
-    request.setTransferTimeout(10000);
+    request.setTransferTimeout(4500);
     auto reply = network.get(request);
+    QTimer::singleShot(5000, reply, [reply] {
+      if (reply->isRunning())
+        reply->abort();
+    });
     connect(reply, &QNetworkReply::readyRead, this, [reply] {
       if (reply->bytesAvailable() > 8000000)
         reply->abort();
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-      pending = false;
+    connect(reply, &QNetworkReply::finished, this, [reply, done] {
       reply->deleteLater();
-      auto result = reply->error() == QNetworkReply::NoError
-                        ? parseAlerts(reply->readAll())
-                        : std::nullopt;
-      if (!result) {
-        updated = {};
-        levels.clear();
-        unmatched.clear();
-      } else {
-        apply(*result);
-        auto current = local();
-        if (current != previous && (current > Quiet || previous > Quiet)) {
-          if (notify) {
-            const QString message = selected + " · " + status();
-#ifdef Q_OS_LINUX
-            QDBusInterface service("org.freedesktop.Notifications",
-                                   "/org/freedesktop/Notifications",
-                                   "org.freedesktop.Notifications");
-            if (service.isValid())
-              service.asyncCall("Notify", QString("UA Alert"), uint(0),
-                                QString("ua-alert"), QString("Тривога UA"),
-                                message, QStringList{}, QVariantMap{}, -1);
-            else
-#endif
-              tray.showMessage("Тривога UA", message);
-          }
-          if (sound && current > Quiet)
-            QApplication::beep();
-        }
-        previous = current;
-      }
-      tray.setToolTip(selected + " · " + status());
-      update();
+      done(reply->error() == QNetworkReply::NoError &&
+                   reply->bytesAvailable() <= 8000000
+               ? reply->readAll()
+               : QByteArray{});
     });
+  }
+  void fast() {
+    if (!showTargets || fastPending)
+      return;
+    fastPending = true;
+    get("https://api.dimap.live/api/targets?_refresh=" +
+            QString::number(QDateTime::currentMSecsSinceEpoch()),
+        "https://dimap.live", [this](auto data) {
+          fastPending = false;
+          dm.set(Feed::Dimap, data);
+          merge();
+        });
+  }
+  void refresh() {
+    if (preview)
+      return;
+    if (showTargets && !slowPending) {
+      slowPending = true;
+      get("https://neptun.in.ua/api/v1/threats", "https://neptun.in.ua",
+          [this](auto data) {
+            slowPending = false;
+            np.set(Feed::Neptun, data);
+            merge();
+          });
+    }
+    if (pending)
+      return;
+    pending = true;
+    get("https://map.ukrainealarm.com/api/v2/data/mapUpdate",
+        "https://map.ukrainealarm.com", [this](auto data) {
+          ua.set(Feed::Ukraine, data);
+          merge();
+          if (auto official = parseAlerts(data)) {
+            publish(official, "UkraineAlarm");
+            return;
+          }
+          get("https://api.dimap.live/api/alerts?_refresh=" +
+                  QString::number(QDateTime::currentMSecsSinceEpoch()),
+              "https://dimap.live", [this](auto data) {
+                if (auto secondary = backupAlerts(Feed::Dimap, data)) {
+                  publish(secondary, "Резерв · Dimap");
+                  return;
+                }
+                get("https://radarua.com/api/alerts", "https://radarua.com",
+                    [this](auto data) {
+                      publish(backupAlerts(Feed::Radar, data),
+                              "Резерв · RadarUA");
+                    });
+              });
+        });
+  }
+  void publish(const std::optional<Levels> &result, QString name) {
+    pending = false;
+    provider = result ? name : QString();
+    if (!result) {
+      updated = {};
+      provider.clear();
+      levels.clear();
+      unmatched.clear();
+    } else {
+      apply(*result);
+      auto current = local();
+      if (current != previous &&
+          (current > Quiet || (previous > Quiet && name == "UkraineAlarm"))) {
+        if (notify) {
+          const QString message =
+              selected + " · " + status() + " · " + provider;
+#ifdef Q_OS_LINUX
+          QDBusInterface service("org.freedesktop.Notifications",
+                                 "/org/freedesktop/Notifications",
+                                 "org.freedesktop.Notifications");
+          if (service.isValid())
+            service.asyncCall("Notify", QString("UA Alert"), uint(0),
+                              QString("ua-alert"), QString("Тривога UA"),
+                              message, QStringList{}, QVariantMap{}, -1);
+          else
+#endif
+            tray.showMessage("Тривога UA", message);
+        }
+        if (sound && current > Quiet)
+          QApplication::beep();
+      }
+      previous = current;
+    }
+    tray.setToolTip(selected + " · " + status());
+    update();
   }
   void apply(const Levels &data) {
     levels = data;
@@ -192,6 +273,33 @@ class Widget : public QWidget {
       connect(action, &QAction::toggled, this,
               [this, id, &flag](bool on) { settings.setValue(id, flag = on); });
     };
+    toggle("Повітряні цілі", "targets", showTargets);
+    connect(menu.actions().last(), &QAction::toggled, this, [this] {
+      fast();
+      refresh();
+      update();
+    });
+    auto sources = menu.addMenu("Джерела");
+    connect(&menu, &QMenu::aboutToShow, this, [this, sources] {
+      sources->clear();
+      sources
+          ->addAction("Тривоги · " + (updated.isValid() ? provider : status()))
+          ->setEnabled(false);
+      if (showTargets) {
+        auto now = QDateTime::currentSecsSinceEpoch();
+        auto show = [&](QString name, const Sample &sample) {
+          auto rows = sample.valid(now);
+          sources
+              ->addAction(name + " · " +
+                          (rows ? QString::number(rows->size())
+                                : QString("немає даних")))
+              ->setEnabled(false);
+        };
+        show("Цілі Dimap", dm);
+        show("Цілі UkraineAlarm", ua);
+        show("Цілі Neptun", np);
+      }
+    });
     toggle("Сповіщення", "notify", notify);
     toggle("Звуковий сигнал", "sound", sound);
     auto startup = menu.addAction("Запускати після входу");
@@ -242,11 +350,21 @@ public:
     for (auto it = districts.cbegin(); it != districts.cend(); ++it)
       if (it.value().size() == 1)
         communities[it.value().first()] << it.key();
+    auto proj = map.value("proj").toObject();
+    g = proj.value("g").toDouble();
+    ox = proj.value("ox").toDouble();
+    oy = proj.value("oy").toDouble();
     transform.translate(20, 60);
     double scale = 368 / map["width"].toDouble();
     transform.scale(scale, scale);
     if (preview) {
       selected = "м. Київ";
+      showTargets = true;
+      provider = "ДЕМО";
+      targets = Targets{{49.2, 28.5, "shahed", 70, 3},
+                        {48.6, 34.7, "missile", 310},
+                        {50.1, 25.8, "recon", 125},
+                        {47.4, 32.1, "aircraft", 30}};
       apply({{"м. Київ", Alarm},
              {"Полтавська область", Threat},
              {"Сумський район", Alarm}});
@@ -263,6 +381,7 @@ public:
       if (updated.isValid() &&
           updated.secsTo(QDateTime::currentDateTime()) > 20) {
         updated = {};
+        provider.clear();
         levels.clear();
         unmatched.clear();
         tray.setToolTip("Немає даних");
@@ -271,7 +390,91 @@ public:
       refresh();
     });
     timer->start(6000);
+    auto quick = new QTimer(this);
+    connect(quick, &QTimer::timeout, this, [this] {
+      if (showTargets) {
+        merge();
+        fast();
+      }
+    });
+    quick->start(1000);
+    fast();
     refresh();
+  }
+  QPointF location(const Target &t) const {
+    return transform.map(project(t, g, ox, oy));
+  }
+  void drawTargets(QPainter &p) {
+    if (!showTargets)
+      return;
+    int total = 0;
+    p.save();
+    p.setClipRect(14, 57, 380, 250);
+    if (targets)
+      for (const auto &t : *targets) {
+        auto pt = location(t);
+        if (!QRectF(16, 59, 376, 246).contains(pt))
+          continue;
+        total += t.count;
+        p.save();
+        p.translate(pt);
+        p.setPen(QPen(QColor("#091523"), 1.5, Qt::SolidLine, Qt::RoundCap,
+                      Qt::RoundJoin));
+        const auto type = t.type.toLower();
+        const bool rocket = type.contains(
+            QRegularExpression("missile|ballist|rocket|kinzhal|kalibr|cruise|"
+                               "iskander|ракет|x[0-9]"));
+        const bool recon = type.contains(
+            QRegularExpression("recon|orlan|scout|zala|supercam|розвід"));
+        const bool plane = type.contains(
+            QRegularExpression("aircraft|avia|plane|su-|mig|heli"));
+        p.setBrush(QColor(rocket ? "#ffbf63" : recon ? "#9eeaff" : "#ffffff"));
+        p.save();
+        if (t.heading < 0)
+          p.drawEllipse(QPointF(0, 0), 4, 4);
+        else {
+          p.rotate(t.heading);
+          if (rocket)
+            p.drawPolygon(
+                QPolygonF{{0, -9}, {2, 2}, {4, 6}, {0, 5}, {-4, 6}, {-2, 2}});
+          else if (plane)
+            p.drawPolygon(QPolygonF{{0, -9},
+                                    {2, -2},
+                                    {8, 2},
+                                    {2, 1},
+                                    {3, 7},
+                                    {0, 5},
+                                    {-3, 7},
+                                    {-2, 1},
+                                    {-8, 2},
+                                    {-2, -2}});
+          else
+            p.drawPolygon(QPolygonF{{0, -7}, {7, 5}, {0, 2}, {-7, 5}});
+        }
+        p.restore();
+        if (t.count > 1) {
+          p.setPen(Qt::NoPen);
+          p.setBrush(QColor("#0c1726"));
+          p.drawRoundedRect(QRectF(6, -10, 32, 15), 4, 4);
+          QFont f = font();
+          f.setPixelSize(11);
+          f.setBold(true);
+          p.setFont(f);
+          p.setPen(Qt::white);
+          p.drawText(QRectF(6, -10, 32, 15), Qt::AlignCenter,
+                     QString("×%1").arg(t.count));
+        }
+        p.restore();
+      }
+    p.restore();
+    QFont f = font();
+    f.setPixelSize(12);
+    f.setBold(true);
+    p.setFont(f);
+    p.setPen(QColor("#c5e6ff"));
+    p.drawText(QRect(274, 34, 118, 20), Qt::AlignVCenter,
+               targets ? QString("Цілі · %1").arg(total)
+                       : QString("Цілі · н/д"));
   }
   void paintEvent(QPaintEvent *) override {
     QPainter p(this);
@@ -312,6 +515,7 @@ public:
       if (s.name == selected)
         p.drawPath(s.path);
     p.restore();
+    drawTargets(p);
     for (int i = 0; i < 2; i++) {
       p.setPen(Qt::NoPen);
       p.setBrush(colors[2 - i]);
@@ -319,9 +523,9 @@ public:
       label({36 + i * 105, 308, 92, 20}, i ? "Загроза" : "Тривога", 12, light);
     }
     label({231, 308, 165, 20},
-          unmatched.isEmpty()
-              ? "UkraineAlarm"
-              : QString("Поза картою: %1").arg(unmatched.size()),
+          provider + (unmatched.isEmpty()
+                          ? QString()
+                          : QString(" · +%1").arg(unmatched.size())),
           12, muted);
     label({20, 329, 370, 22}, "Не замінює офіційні сповіщення та сирени", 12,
           muted);
@@ -334,6 +538,20 @@ public:
     return {};
   }
   void mouseMoveEvent(QMouseEvent *event) override {
+    if (showTargets && targets)
+      for (const auto &t : *targets) {
+        if (QLineF(location(t), event->position()).length() > 9)
+          continue;
+        QString text = (t.type.isEmpty() ? QString("Ціль") : t.type) + " ×" +
+                       QString::number(t.count);
+        if (t.heading >= 0)
+          text += QString(" · %1°").arg(qRound(t.heading));
+        if (t.speed > 0)
+          text += QString(" · %1 км/год").arg(qRound(t.speed));
+        QToolTip::showText(event->globalPosition().toPoint(),
+                           (text + " · " + t.source).toHtmlEscaped(), this);
+        return;
+      }
     auto name = hit(event->position());
     if (name.isEmpty())
       QToolTip::hideText();
