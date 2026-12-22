@@ -1,5 +1,7 @@
 # Тривога UA — карта повітряних тривог України для macOS
 
+[Віджет для Windows 10/11 та Linux](Desktop/README.md) · експериментальна версія на Qt 6
+
 [![Завантажити](https://img.shields.io/badge/⬇_Завантажити-macOS-F2F2F7?style=for-the-badge&labelColor=0B0B0D)](https://github.com/Khreptus/ua-alert-widget/releases/latest/download/UA-Alert.dmg)
 ![Завантажень](https://img.shields.io/github/downloads/Khreptus/ua-alert-widget/total?style=for-the-badge&label=завантажень&color=FF453A&labelColor=0B0B0D)
 
