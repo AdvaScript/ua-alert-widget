@@ -1,0 +1,37 @@
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const vm = require("node:vm")
+const folder = process.argv[2]
+const ui = folder + "/org.advascript.uaalert/contents/ui/"
+const model = {}
+vm.createContext(model)
+vm.runInContext(fs.readFileSync(ui + "geo.js","utf8").replace(".pragma library",""),model)
+vm.runInContext(fs.readFileSync(ui + "model.js","utf8"),model)
+const urls = []
+const map = model.create(model.data,"м. Київ",(url,done) => {
+    urls.push(url)
+    if (url.includes("radarua")) done({mapZoneStates:{"м. Київ|0":{alerted:true}}})
+    else done(null)
+},()=>{})
+map.slow()
+assert.equal(urls.length,4)
+assert.equal(map.source,"RadarUA")
+assert.equal(map.status(),"Тривога")
+assert.equal(map.hit(315,110),"м. Київ")
+map.wheel(315,110,3)
+assert.equal(map.hit(315,110),"м. Київ")
+map.pan(-50,15)
+assert.equal(map.hit(265,125),"м. Київ")
+map.wheel(265,125,200)
+assert.equal(map.zoom,12)
+map.wheel(265,125,-200)
+assert.equal(map.x,0)
+assert.equal(map.y,0)
+assert.equal(map.zoom,1)
+assert.equal(model.alerts({alerts:[]},"UkraineAlarm")["м. Київ"],undefined)
+assert.equal(model.alerts({alerts:[{region:"A",color:"yellow"}]},"Dimap").A,1)
+assert.equal(model.targets([{lat:50,lon:25,lastSeen:Date.now()-400000}],Date.now()).length,0)
+let count=0
+map.draw({path(){count++},marker(){}})
+assert.ok(count>130)
+new vm.Script(fs.readFileSync(folder+"/cinnamon/ua-alert@advascript/desklet.js","utf8"))

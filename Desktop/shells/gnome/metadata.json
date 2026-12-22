@@ -1,0 +1,7 @@
+{
+  "uuid": "ua-alert@advascript",
+  "name": "UA Alert",
+  "description": "Карта повітряних тривог на робочому столі",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/AdvaScript/ua-alert-widget"
+}

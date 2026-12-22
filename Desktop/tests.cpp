@@ -1,4 +1,5 @@
 #include "feeds.h"
+#include "viewport.h"
 #include <cstdio>
 #define CHECK(expr)                                                            \
   if (!(expr)) {                                                               \
@@ -6,6 +7,24 @@
     return 1;                                                                  \
   }
 int main() {
+  Viewport v;
+  v.base = 368. / 680;
+  const QPointF anchor(130, 172);
+  const auto original = v.matrix().inverted().map(anchor);
+  v.scaleAt(anchor, 3);
+  CHECK(QLineF(anchor, v.matrix().map(original)).length() < 1e-6)
+  v.pan({-18, 9});
+  CHECK(QLineF(anchor + QPointF(-18, 9), v.matrix().map(original)).length() <
+        1e-6)
+  v.scaleAt(anchor, 100);
+  CHECK(v.zoom == 12)
+  v.pan({99999, -99999});
+  CHECK(v.offset == QPointF(0, -11 * v.bounds.height()))
+  v.scaleAt(anchor, -100);
+  CHECK(v.zoom == 1 && v.offset.isNull())
+  v.scaleAt(anchor, 1);
+  v.reset();
+  CHECK(v.zoom == 1 && v.offset.isNull())
   CHECK(communityKey("м. Харків та Харківська територіальна громада") ==
         communityKey("Харківська міська громада"))
   CHECK(!parseAlerts("invalid"))

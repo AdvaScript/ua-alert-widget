@@ -1,7 +1,9 @@
 #include "feeds.h"
 #include "platform.h"
+#include "viewport.h"
 #include <QApplication>
 #include <QRegularExpression>
+#include <QWheelEvent>
 #include <functional>
 #ifdef Q_OS_LINUX
 #include <QDBusInterface>
@@ -65,7 +67,8 @@ class Widget : public QWidget {
   bool pending = false, preview = false;
   QDateTime updated;
   Level previous = Unknown;
-  QTransform transform;
+  Viewport view;
+  std::optional<QPointF> drag;
   QStringList unmatched;
 
   Level level(const Shape &s) const {
@@ -246,6 +249,10 @@ class Widget : public QWidget {
   }
   void buildMenu() {
     menu.addAction("Оновити", this, [this] { refresh(); });
+    menu.addAction("Показати всю карту", this, [this] {
+      view.reset();
+      update();
+    });
     auto locations = menu.addMenu("Мій район");
     QMap<QString, QMenu *> groups;
     QStringList names;
@@ -354,9 +361,7 @@ public:
     g = proj.value("g").toDouble();
     ox = proj.value("ox").toDouble();
     oy = proj.value("oy").toDouble();
-    transform.translate(20, 60);
-    double scale = 368 / map["width"].toDouble();
-    transform.scale(scale, scale);
+    view.base = view.bounds.width() / map["width"].toDouble();
     if (preview) {
       selected = "м. Київ";
       showTargets = true;
@@ -402,18 +407,18 @@ public:
     refresh();
   }
   QPointF location(const Target &t) const {
-    return transform.map(project(t, g, ox, oy));
+    return view.matrix().map(project(t, g, ox, oy));
   }
   void drawTargets(QPainter &p) {
     if (!showTargets)
       return;
     int total = 0;
     p.save();
-    p.setClipRect(14, 57, 380, 250);
+    p.setClipRect(view.bounds);
     if (targets)
       for (const auto &t : *targets) {
         auto pt = location(t);
-        if (!QRectF(16, 59, 376, 246).contains(pt))
+        if (!view.bounds.contains(pt))
           continue;
         total += t.count;
         p.save();
@@ -500,17 +505,18 @@ public:
           12, muted);
     label({358, 11, 40, 32}, "•••", 16, light);
     p.save();
-    p.setTransform(transform);
+    p.setClipRect(view.bounds);
+    p.setTransform(view.matrix());
     for (const auto &s : regions) {
-      p.setPen(QPen(QColor("#152131"), 1));
+      p.setPen(QPen(QColor("#152131"), 1 / view.zoom));
       p.setBrush(updated.isValid() ? colors[level(s)] : QColor("#293444"));
       p.drawPath(s.path);
     }
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor("#9eaec1"), 1.35));
+    p.setPen(QPen(QColor("#9eaec1"), 1.35 / view.zoom));
     for (const auto &s : states)
       p.drawPath(s.path);
-    p.setPen(QPen(light, 3));
+    p.setPen(QPen(light, 3 / view.zoom));
     for (const auto &s : regions)
       if (s.name == selected)
         p.drawPath(s.path);
@@ -531,13 +537,55 @@ public:
           muted);
   }
   QString hit(QPointF point) const {
-    auto xy = transform.inverted().map(point);
+    if (!view.bounds.contains(point))
+      return {};
+    auto xy = view.matrix().inverted().map(point);
     for (auto it = regions.crbegin(); it != regions.crend(); ++it)
       if (it->path.contains(xy))
         return it->name;
     return {};
   }
+  void wheelEvent(QWheelEvent *event) override {
+    if (!view.bounds.contains(event->position())) {
+      event->ignore();
+      return;
+    }
+    const double steps = event->angleDelta().y()
+                             ? event->angleDelta().y() / 120.
+                             : event->pixelDelta().y() / 80.;
+    QToolTip::hideText();
+    view.scaleAt(event->position(), steps);
+    event->accept();
+    update();
+  }
+  void mouseReleaseEvent(QMouseEvent *event) override {
+    if (event->button() == Qt::MiddleButton) {
+      drag.reset();
+      unsetCursor();
+    }
+  }
+  void mouseDoubleClickEvent(QMouseEvent *event) override {
+    if (event->button() == Qt::MiddleButton &&
+        view.bounds.contains(event->position())) {
+      view.reset();
+      update();
+    }
+  }
   void mouseMoveEvent(QMouseEvent *event) override {
+    if (drag) {
+      if (event->buttons() & Qt::MiddleButton) {
+        view.pan(event->position() - *drag);
+        drag = event->position();
+        update();
+        return;
+      }
+      drag.reset();
+      unsetCursor();
+    }
+    if (!view.bounds.contains(event->position())) {
+      QToolTip::hideText();
+      return;
+    }
     if (showTargets && targets)
       for (const auto &t : *targets) {
         if (QLineF(location(t), event->position()).length() > 9)
@@ -559,6 +607,14 @@ public:
       QToolTip::showText(event->globalPosition().toPoint(), name, this);
   }
   void mousePressEvent(QMouseEvent *event) override {
+    if (event->button() == Qt::MiddleButton) {
+      if (view.bounds.contains(event->position())) {
+        drag = event->position();
+        setCursor(Qt::ClosedHandCursor);
+        QToolTip::hideText();
+      }
+      return;
+    }
     if (event->button() == Qt::RightButton || event->position().y() < 58)
       menu.popup(event->globalPosition().toPoint());
     else if (auto name = hit(event->position()); !name.isEmpty())
