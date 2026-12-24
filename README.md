@@ -2,7 +2,7 @@
 
 **Віджет для Windows, Linux та macOS.** Виберіть свій район або місто, щоб бачити його стан і отримувати сповіщення. На карті можна переглядати повітряні цілі, наближати окремі райони й переміщувати карту мишею.
 
-**[Збірки для Windows та Linux](https://github.com/AdvaScript/ua-alert-widget/actions?query=workflow%3ADesktop+branch%3Adesktop%2Fwindows-linux+is%3Asuccess)** · [Інструкції та залежності](Desktop/README.md) · [Завантажити для macOS](https://github.com/Khreptus/ua-alert-widget/releases/latest/download/UA-Alert.dmg)
+**[Збірки для Windows та Linux](https://github.com/AdvaScript/ua-alert-widget/releases/latest)** · [Інструкції та залежності](Desktop/README.md) · [Завантажити для macOS](https://github.com/Khreptus/ua-alert-widget/releases/latest/download/UA-Alert.dmg)
 
 ![Віджет Qt із картою України, вибраним Києвом і демонстраційними позначками цілей](Desktop/preview.png)
 
@@ -13,20 +13,23 @@
 
 ## Встановлення для Windows та Linux
 
-Увійдіть у GitHub, відкрийте [успішний запуск Desktop](https://github.com/AdvaScript/ua-alert-widget/actions/runs/51182504080) і прокрутіть до **Artifacts**. Якщо термін зберігання архівів минув, виберіть [новіший успішний запуск](https://github.com/AdvaScript/ua-alert-widget/actions?query=workflow%3ADesktop+branch%3Adesktop%2Fwindows-linux+is%3Asuccess) або зберіть проєкт із коду.
+**Нове у v0.4.2.** Харків, Липецька громада та Нікополь мають окремі контури й сповіщення. Тривога району не зафарбовує ці зони. Обласна тривога поширюється і на них. Після оновлення перевірте вибраний район або місто в налаштуваннях.
 
-| Платформа | Архів | Як запустити |
+[Випуск v0.4.2](https://github.com/AdvaScript/ua-alert-widget/releases/tag/v0.4.2) · [Вихідний код](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/ua-alert-source.zip) · [Контрольні суми SHA-256](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/SHA256SUMS.txt)
+
+| Платформа | Завантажити | Як запустити |
 |---|---|---|
-| Windows 10 / 11 x64 | `ua-alert-windows-2022` | Розпакуйте весь архів і запустіть `ua-alert.exe`. Залиште DLL та вкладені папки поруч із програмою. |
-| KDE Plasma 6 | `ua-alert-shells` | Встановіть `UA-Alert.plasmoid` за інструкцією нижче. |
-| GNOME Shell 45–50 | `ua-alert-shells` | Виконайте `gnome-extensions install ./UA-Alert-gnome.zip`, повторно увійдіть у сеанс та ввімкніть **UA Alert** у Extensions. |
-| Cinnamon | `ua-alert-shells` | Розпакуйте `UA-Alert-cinnamon.zip` у `~/.local/share/cinnamon/desklets/`. Виберіть **Desklets → Manage → UA Alert → +**. |
-| Ubuntu 24.04 x64 | `ua-alert-ubuntu-24.04` | Встановіть [залежності Qt](Desktop/README.md#встановлення) та виконайте `chmod +x bin/ua-alert && ./bin/ua-alert` у розпакованій папці. |
-| Xfce | [Збірка з коду](Desktop/README.md#віджети-linux) | Після встановлення модуля панелі виберіть **Panel → Add New Items → UA Alert**. Кнопка показує або закриває вікно Qt. |
+| Windows 10 / 11 x64 | [ZIP](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/ua-alert-Windows-x64.zip) | Розпакуйте весь архів і запустіть `ua-alert.exe`. Залиште DLL та вкладені папки поруч із програмою. |
+| Arch Linux x86_64 | [Пакет для pacman](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/ua-alert-widget-0.4.2-1-x86_64.pkg.tar.zst) | У папці завантажень виконайте `sudo pacman -U ./ua-alert-widget-0.4.2-1-x86_64.pkg.tar.zst`. |
+| KDE Plasma 6 | [Plasmoid](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/UA-Alert.plasmoid) | Встановіть віджет за інструкцією нижче. |
+| GNOME Shell 45–50 | [Розширення](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/UA-Alert-gnome.zip) | Виконайте `gnome-extensions install ./UA-Alert-gnome.zip`, повторно увійдіть у сеанс та ввімкніть **UA Alert** у Extensions. |
+| Cinnamon | [Desklet](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/UA-Alert-cinnamon.zip) | Розпакуйте архів у `~/.local/share/cinnamon/desklets/`. Виберіть **Desklets → Manage → UA Alert → +**. |
+| Ubuntu 24.04 x64 | [DEB](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/ua-alert-Ubuntu-24.04-amd64.deb) · [TAR.GZ](https://github.com/AdvaScript/ua-alert-widget/releases/download/v0.4.2/ua-alert-Ubuntu-24.04-x64.tar.gz) | Для DEB виконайте `sudo apt install ./ua-alert-Ubuntu-24.04-amd64.deb`. Для ручного встановлення дивіться [залежності Qt](https://github.com/AdvaScript/ua-alert-widget/blob/desktop/windows-linux/Desktop/README.md#встановлення). |
+| Xfce | [Збірка з коду](https://github.com/AdvaScript/ua-alert-widget/blob/desktop/windows-linux/Desktop/README.md#віджети-linux) | Модуль панелі також входить до пакета Ubuntu. Відкрийте **Panel → Add New Items → UA Alert**. |
 
 ### KDE Plasma 6, зокрема Arch Linux
 
-Розпакуйте `ua-alert-shells`. У папці з файлом віджета виконайте
+Якщо системний пакет уже встановив віджет, перейдіть до режиму редагування. Для окремого встановлення завантажте файл `UA-Alert.plasmoid` і в його папці виконайте
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i ./UA-Alert.plasmoid
