@@ -51,3 +51,20 @@ const schema = JSON.parse(fs.readFileSync(folder+"/cinnamon/ua-alert@advascript/
 assert.equal(Object.values(schema.region.options).length,model.data.cities.length+model.data.raions.length)
 assert.ok(Object.values(schema.region.options).includes(schema.region.default))
 for (const name of ["notifications","sound","targets"]) assert.equal(schema[name].type,"checkbox")
+
+const kharkiv = "м. Харків", lyptsi = "Липецька громада", district = "Харківський район"
+assert.equal(map.hit(530.06,143.54),kharkiv)
+assert.equal(map.hit(540.75,130.33),lyptsi)
+assert.equal(map.hit(525.61,136.31),district)
+for (const [name, expected] of [
+    ["Липецька територіальна громада",[lyptsi]],
+    ["м. Харків та Харківська територіальна громада",[kharkiv]],
+    [kharkiv,[kharkiv]], [district,[district]],
+    ["Харківська область",[kharkiv,lyptsi,district]]
+]) {
+    map.levels=model.alerts({alerts:[{regionName:name,activeAlerts:[{type:"AIR"}]}]},"UkraineAlarm")
+    for(const area of [kharkiv,lyptsi,district]) {
+        map.selected=area
+        assert.equal(map.status(),expected.includes(area)?"Тривога":"Немає позначки")
+    }
+}

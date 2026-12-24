@@ -394,6 +394,33 @@ class Widget : public QWidget {
   }
 
 public:
+#ifdef UA_SETTINGS_TEST
+  bool checkKharkiv() {
+    const QString district = "Харківський район", city = "м. Харків",
+                  village = "Липецька громада";
+    if (hit(view.matrix().map(QPointF(530.06, 143.54))) != city ||
+        hit(view.matrix().map(QPointF(540.75, 130.33))) != village ||
+        hit(view.matrix().map(QPointF(525.61, 136.31))) != district)
+      return false;
+    const auto saved = selected;
+    for (const auto &source :
+         {district, city, village, QString("Харківська громада"),
+          QString("Харківська область")}) {
+      apply({{ source, Alarm }});
+      for (const auto &zone : {district, city, village}) {
+        selected = zone;
+        const bool expected = source == zone ||
+                              source == "Харківська область" ||
+                              (source == "Харківська громада" && zone == city);
+        if ((local() == Alarm) != expected)
+          return false;
+      }
+    }
+    selected = saved;
+    apply({});
+    return true;
+  }
+#endif
   explicit Widget(bool demo) : preview(demo) {
     setWindowTitle("Тривога UA");
     setWindowFlags(Qt::FramelessWindowHint | Qt::Tool);
@@ -406,6 +433,12 @@ public:
       qFatal("Missing map");
     auto map = QJsonDocument::fromJson(geo.readAll()).object();
     regions = shapes(map["raions"].toArray()) + shapes(map["cities"].toArray());
+    // Draw local zones last. Reverse hit testing gives them priority too.
+    QFile zones(":/Desktop/kharkiv.json");
+    if (!zones.open(QIODevice::ReadOnly))
+      qFatal("Missing Kharkiv boundaries");
+    const auto localZones = QJsonDocument::fromJson(zones.readAll()).array();
+    regions += shapes(localZones);
     states = shapes(map["oblasts"].toArray());
     if (regions.isEmpty() || states.isEmpty())
       qFatal("Invalid map");
@@ -414,6 +447,16 @@ public:
       auto place = item.toObject();
       districts[communityKey(place["name"].toString())]
           << key(place["raion"].toString());
+    }
+    // A local alert must not also raise the parent district's status.
+    for (auto row : localZones) {
+      const auto zone = row.toObject();
+      const auto name = zone["name"].toString();
+      districts.remove(name);
+      for (auto alias : zone["aliases"].toArray()) {
+        districts.remove(alias.toString());
+        communities[name] << alias.toString();
+      }
     }
     // Never guess between identically named communities.
     for (auto it = districts.cbegin(); it != districts.cend(); ++it)

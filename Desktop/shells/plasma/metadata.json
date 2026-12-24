@@ -7,7 +7,7 @@
     "Description[uk]": "Карта повітряних тривог України",
     "Icon": "map-globe",
     "Category": "Utilities",
-    "Version": "0.4.0",
+    "Version": "0.4.1",
     "Authors": [{"Name": "AdvaScript"}],
     "Website": "https://github.com/AdvaScript/ua-alert-widget"
   },

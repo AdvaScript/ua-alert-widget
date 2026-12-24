@@ -24,6 +24,11 @@ geo = json.loads((shared / 'geo.json').read_text())
 districts = defaultdict(list)
 for item in json.loads((shared / 'hromady.json').read_text()):
     districts[key(item['name'])].append(key(item['raion']))
+# Local alert zones are drawn over the district and hit-tested first.
+for zone in json.loads((here.parent / 'kharkiv.json').read_text()):
+    geo['cities'].append(zone)
+    for name in [zone['name'], *zone['aliases']]:
+        districts.pop(key(name), None)
 places = defaultdict(list)
 for name, areas in districts.items():
     if len(areas) == 1:
@@ -33,7 +38,7 @@ for group in ['oblasts', 'raions', 'cities']:
         shape.pop('hi', None)
         shape['id'] = key(shape['name'])
         shape['state'] = key(shape.get('oblast', ''))
-        shape['places'] = places.get(shape['id'], [])
+        shape['places'] = places.get(shape['id'], []) + shape.get('aliases', [])
 data = json.dumps(geo, ensure_ascii=False, separators=(',', ':'))
 folder = output / 'org.advascript.uaalert'
 shutil.copytree(here / 'plasma', folder, dirs_exist_ok=True)
