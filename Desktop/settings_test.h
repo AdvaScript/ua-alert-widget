@@ -12,7 +12,7 @@ int main(int argc, char **argv) {
   app.setApplicationName("Settings");
   for (int pass = 0; pass < 3; pass++) {
     Widget widget(false);
-    if (!widget.checkKharkiv())
+    if (!widget.checkKharkiv() || !widget.checkNikopol())
       return 4;
     auto gear = widget.findChild<QToolButton *>("preferences");
     if (!gear || !gear->isVisible())

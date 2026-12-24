@@ -395,6 +395,27 @@ class Widget : public QWidget {
 
 public:
 #ifdef UA_SETTINGS_TEST
+  bool checkNikopol() {
+    const QString city = "м. Нікополь", district = "Нікопольський район";
+    if (hit(view.matrix().map(QPointF(460.19, 281.06))) != city ||
+        hit(view.matrix().map(QPointF(459.41, 268.51))) != district)
+      return false;
+    const auto saved = selected;
+    for (const auto &source : {city, district, QString("Нікопольська громада"),
+                               QString("Дніпропетровська область")}) {
+      apply({{ source, Alarm }});
+      selected = city;
+      if ((local() == Alarm) != (source != district))
+        return false;
+      selected = district;
+      if ((local() == Alarm) !=
+          (source == district || source == "Дніпропетровська область"))
+        return false;
+    }
+    selected = saved;
+    apply({});
+    return true;
+  }
   bool checkKharkiv() {
     const QString district = "Харківський район", city = "м. Харків",
                   village = "Липецька громада";
@@ -434,9 +455,9 @@ public:
     auto map = QJsonDocument::fromJson(geo.readAll()).object();
     regions = shapes(map["raions"].toArray()) + shapes(map["cities"].toArray());
     // Draw local zones last. Reverse hit testing gives them priority too.
-    QFile zones(":/Desktop/kharkiv.json");
+    QFile zones(":/Desktop/local-zones.json");
     if (!zones.open(QIODevice::ReadOnly))
-      qFatal("Missing Kharkiv boundaries");
+      qFatal("Missing local boundaries");
     const auto localZones = QJsonDocument::fromJson(zones.readAll()).array();
     regions += shapes(localZones);
     states = shapes(map["oblasts"].toArray());

@@ -68,3 +68,19 @@ for (const [name, expected] of [
         assert.equal(map.status(),expected.includes(area)?"Тривога":"Немає позначки")
     }
 }
+
+const nikopol = "м. Нікополь", nikopolDistrict = "Нікопольський район"
+assert.equal(map.hit(460.19,281.06),nikopol)
+assert.equal(map.hit(459.41,268.51),nikopolDistrict)
+for (const [name, expected] of [
+    ["м. Нікополь та Нікопольська територіальна громада",[nikopol]],
+    ["Нікопольська міська громада",[nikopol]],
+    [nikopol,[nikopol]], [nikopolDistrict,[nikopolDistrict]],
+    ["Дніпропетровська область",[nikopol,nikopolDistrict]]
+]) {
+    map.levels=model.alerts({alerts:[{regionName:name,activeAlerts:[{type:"AIR"}]}]},"UkraineAlarm")
+    for(const area of [nikopol,nikopolDistrict]) {
+        map.selected=area
+        assert.equal(map.status(),expected.includes(area)?"Тривога":"Немає позначки")
+    }
+}

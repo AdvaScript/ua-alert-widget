@@ -25,7 +25,7 @@ districts = defaultdict(list)
 for item in json.loads((shared / 'hromady.json').read_text()):
     districts[key(item['name'])].append(key(item['raion']))
 # Local alert zones are drawn over the district and hit-tested first.
-for zone in json.loads((here.parent / 'kharkiv.json').read_text()):
+for zone in json.loads((here.parent / 'local-zones.json').read_text()):
     geo['cities'].append(zone)
     for name in [zone['name'], *zone['aliases']]:
         districts.pop(key(name), None)
